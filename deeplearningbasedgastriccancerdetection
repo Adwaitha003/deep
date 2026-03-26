@@ -1,0 +1,198 @@
+#importing the essential libraries
+import tensorflow as tf
+import numpy as np
+import matplotlib.pyplot as plt
+from tensorflow.keras.layers import *
+from tensorflow.keras.models import *
+from tensorflow.keras.preprocessing import image
+from tensorflow.keras.applications.densenet import DenseNet121 # DenseNet121
+from google.colab import drive
+drive.mount('/content/drive')
+train_set='../content/drive/MyDrive/wce/train'
+val_set='../content/drive/MyDrive/wce/val'
+test_set='../content/drive/MyDrive/wce/test'
+train_datagen = image.ImageDataGenerator(
+    rotation_range=15,
+    shear_range=0.2,
+    zoom_range=0.2,
+    horizontal_flip=True,
+    width_shift_range=0.1,
+    height_shift_range=0.1
+)
+validation_datagen= image.ImageDataGenerator(    rotation_range=15,
+    shear_range=0.2,
+    zoom_range=0.2,
+    horizontal_flip=True,
+    width_shift_range=0.1,
+    height_shift_range=0.1)
+test_datagen= image.ImageDataGenerator(    rotation_range=15,
+    shear_range=0.2,
+    zoom_range=0.2,
+    horizontal_flip=True,
+    width_shift_range=0.1,
+    height_shift_range=0.1)
+
+# image addressing
+train_generator = train_datagen.flow_from_directory(
+    train_set,
+    target_size = (224,224),
+    batch_size = 32,
+    class_mode = 'categorical')
+validation_generator = validation_datagen.flow_from_directory(
+    val_set,
+    target_size = (224,224),
+    batch_size = 32,
+    shuffle=True,
+    class_mode = 'categorical')
+test_generator = test_datagen.flow_from_directory(
+    test_set,
+    target_size = (224,224),
+    batch_size = 32,
+    class_mode = 'categorical')
+
+ #Freezing Layers
+
+for layer in base_model.layers:
+    layer.trainable=False
+
+# Building Model
+
+model=Sequential()
+model.add(base_model)
+model.add(Dropout(0.5))
+model.add(Flatten())
+model.add(BatchNormalization())
+model.add(Dense(64,kernel_initializer='he_uniform'))
+model.add(BatchNormalization())
+model.add(Activation('relu'))
+model.add(Dropout(0.5))
+model.add(Dense(64,kernel_initializer='he_uniform'))
+model.add(BatchNormalization())
+model.add(Activation('relu'))
+model.add(Dropout(0.5))
+model.add(Dense(64,kernel_initializer='he_uniform'))
+model.add(BatchNormalization())
+model.add(Activation('relu'))
+model.add(Dropout(0.5))
+model.add(Dense(32,kernel_initializer='he_uniform'))
+model.add(BatchNormalization())
+model.add(Activation('relu'))
+model.add(Dropout(0.5))
+model.add(Dense(32,kernel_initializer='he_uniform'))
+model.add(BatchNormalization())
+model.add(Activation('relu'))
+model.add(Dense(4,activation='softmax'))
+# Print the model summary
+model.summary()
+# Compile the model with appropriate optimizer and loss function
+model.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accuracy'])
+history = model.fit(
+    train_generator,
+    steps_per_epoch=100, #steps_per_epoch= training_images/batch_size= 3200/32<=200
+    epochs = 100, #own choice
+    validation_data = validation_generator
+)
+
+import matplotlib.pyplot as plt
+
+# Plot training & validation accuracy values
+plt.plot(history.history['accuracy'])
+plt.plot(history.history['val_accuracy'])
+plt.title('Model accuracy')
+plt.ylabel('Accuracy')
+plt.xlabel('Epoch')
+plt.legend(['Train', 'Validation'], loc='upper left')
+plt.show()
+
+import matplotlib.pyplot as plt
+
+# Plot training & validation loss values
+plt.plot(history.history['loss'])
+plt.plot(history.history['val_loss'])
+plt.title('Model loss')
+plt.ylabel('Loss')
+plt.xlabel('Epoch')
+plt.legend(['Train', 'Validation'], loc='upper left')
+plt.show()
+
+import numpy as np
+from sklearn.metrics import confusion_matrix
+import matplotlib.pyplot as plt
+import itertools
+
+def get_confusion_matrix(model, generator):
+    y_true = generator.classes
+    y_pred = model.predict_generator(generator, steps=len(generator))
+    y_pred = np.argmax(y_pred, axis=1)
+    cm = confusion_matrix(y_true, y_pred)
+    cm = cm.astype('float') / cm.sum(axis=1)[:, np.newaxis]
+    return cm
+
+def plot_confusion_matrix(cm, classes, title='Confusion matrix', cmap=plt.cm.Blues):
+    plt.imshow(cm, interpolation='nearest', cmap=cmap)
+    plt.title(title)
+    plt.colorbar()
+    tick_marks = np.arange(len(classes))
+    plt.xticks(tick_marks, classes, rotation=45)
+    plt.yticks(tick_marks, classes)
+
+    thresh = cm.max() / 2.
+    for i, j in itertools.product(range(cm.shape[0]), range(cm.shape[1])):
+        plt.text(j, i, format(cm[i, j], '.2f'),
+                 horizontalalignment="center",
+                 color="white" if cm[i, j] > thresh else "black")
+
+    plt.tight_layout()
+    plt.ylabel('True label')
+    plt.xlabel('Predicted label')
+# Get the class names from the training dataset
+class_names = list(train_generator.class_indices.keys())
+# Create a test generator with no shuffling
+test_generator = test_datagen.flow_from_directory(
+    directory = '/content/drive/MyDrive/wce/test',
+    target_size = (224, 224),
+    class_mode = 'categorical',
+    shuffle = False,
+    batch_size = 1
+)
+import pandas as pd
+import seaborn as sn
+
+# Make predictions on the test set
+y_pred = model.predict(test_generator, steps=len(test_generator), verbose=1)
+y_true = test_generator.classes
+
+# Convert the predictions and true labels into class indices
+y_pred_classes = np.argmax(y_pred, axis=1)
+y_true_classes = y_true
+
+# Create the confusion matrix and normalize it
+cm = confusion_matrix(y_true_classes, y_pred_classes, normalize='true')
+
+# Plot the normalized confusion matrix
+df_cm = pd.DataFrame(cm, index=class_names, columns=class_names)
+plt.figure(figsize=(10,7))
+sn.heatmap(df_cm, annot=True, cmap='Blues', fmt='.2f')
+plt.title('Normalized Confusion Matrix')
+plt.xlabel('Predicted Label')
+plt.ylabel('True Label')
+plt.show()
+
+from tensorflow.keras.preprocessing import image
+img = image.load_img('/content/drive/MyDrive/wce/val/2_polyps/val_polyps_ (186).jpg',target_size=(224,224))
+imag = image.img_to_array(img)
+imaga = np.expand_dims(imag,axis=0)
+ypred = model.predict(imaga)
+print(ypred)
+a=np.argmax(ypred,-1)
+if a==0:
+    op="Normal"
+elif a==1:
+    op="Ulcerative colitis"
+elif a==2:
+    op="Polyp"
+else:
+    op="Esophagitis"
+
+plt.imshow(img)
+print("THE UPLOADED IMAGE SEEMS TO BE: "+str(op))
